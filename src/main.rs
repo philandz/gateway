@@ -98,6 +98,12 @@ async fn main() -> anyhow::Result<()> {
             get(move || async move { metrics_handle.render() }),
         )
         .nest("/api", api_router)
+        // Super-admin mutations: rate limit, step-up, audit trail. Inner to the
+        // reject guard below so rejected requests are never audited.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            gateway::admin::admin_guard,
+        ))
         // Applied on the outer router: inside `.nest("/api")` the `/api` prefix is stripped, so the
         // guard would never see an `/api/...` path and silently let super admins through.
         .layer(middleware::from_fn_with_state(

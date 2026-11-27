@@ -300,6 +300,11 @@ fn map_user(user: Option<&crate::pb::shared::user::User>) -> serde_json::Value {
             "timezone": u.timezone,
             "locale": u.locale,
             "user_type": u.user_type,
+            "last_login_at": u.last_login_at,
+            "last_seen_at": u.last_seen_at,
+            "login_count": u.login_count,
+            "failed_login_count": u.failed_login_count,
+            "has_password": u.has_password,
         })
     })
 }

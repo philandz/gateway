@@ -55,6 +55,7 @@ pub mod pb {
     }
 }
 
+pub mod admin;
 pub mod auth;
 pub mod budget;
 pub mod category;
@@ -156,7 +157,10 @@ pub fn api_router(transport: IdentityTransport) -> axum::Router<std::sync::Arc<A
             .nest("/entry", entry::router())
             .nest("/sharing", sharing::router())
             .nest("/notification", notification::router())
-            .nest("/admin/notification", notification::admin_router())
+            .nest(
+                "/admin",
+                admin::router().nest("/notification", notification::admin_router()),
+            )
             .nest("/portfolios", portfolio::router()),
     }
 }
