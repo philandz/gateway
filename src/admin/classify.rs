@@ -148,6 +148,9 @@ pub fn classify(method: &Method, path: &str, body: Option<&Value>) -> Classified
     let requires_step_up = match (target_type.as_str(), nested, *method == Method::DELETE) {
         // Deleting a whole user or organization cannot be undone.
         ("user" | "organization", None, true) => true,
+        // Taking over an account's e-mail or an organization's ownership.
+        ("user", None, false) if trailing == Some("email") => true,
+        ("organization", None, false) if trailing == Some("transfer-owner") => true,
         // Changing anyone's account type (granting or removing super admin),
         // or creating a new super admin.
         ("user", None, false) => match *method {
@@ -279,6 +282,25 @@ mod tests {
     }
 
     #[test]
+    fn support_actions() {
+        let r = c(Method::POST, &format!("/api/admin/users/{U}/sign-out"));
+        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("user.sign_out", U));
+        assert!(!r.requires_step_up);
+        let r = c(Method::PATCH, &format!("/api/admin/users/{U}/email"));
+        assert_eq!(r.action, "user.email");
+        assert!(r.requires_step_up);
+        let r = c(Method::POST, &format!("/api/admin/organizations/{O}/transfer-owner"));
+        assert!(r.requires_step_up);
+        let r = c(Method::POST, &format!("/api/admin/organizations/{O}/members"));
+        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("organization.member_create", O));
+        let r = c(Method::PATCH, &format!("/api/admin/organizations/{O}/members/{U}"));
+        assert_eq!(r.action, "organization.member_update");
+        let r = c(Method::DELETE, &format!("/api/admin/organizations/{O}/invitations/{U}"));
+        assert_eq!(r.action, "organization.invitation_delete");
+        assert!(!r.requires_step_up);
+    }
+
+    #[test]
     fn sanitize_strips_secrets_recursively() {
         let v = json!({
             "password": "p", "new_password": "x", "api_key": "k",
@@ -293,5 +315,21 @@ mod tests {
         assert_eq!(s["nested"]["name"], "ok");
         assert_eq!(s["list"][0]["token"], "[redacted]");
         assert_eq!(s["email"], "a@b.c");
+    }
+}
+
+/// Cache key for a bearer token: its signature segment (unique per token and
+/// useless on its own), so full tokens are never kept in memory maps.
+pub fn token_key(bearer: &str) -> String {
+    let token = bearer.strip_prefix("Bearer ").unwrap_or(bearer).trim();
+    token.rsplit('.').next().unwrap_or(token).to_string()
+}
+
+#[cfg(test)]
+mod token_key_tests {
+    #[test]
+    fn uses_signature_segment() {
+        assert_eq!(super::token_key("Bearer aaa.bbb.ccc"), "ccc");
+        assert_eq!(super::token_key("plain"), "plain");
     }
 }

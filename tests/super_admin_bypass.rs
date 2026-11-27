@@ -30,6 +30,19 @@ struct CapturingBudgetSvc {
 
 #[tonic::async_trait]
 impl BudgetService for CapturingBudgetSvc {
+    async fn delete_org_budgets_admin(
+        &self,
+        _: tonic::Request<gateway::pb::service::budget::DeleteOrgBudgetsAdminRequest>,
+    ) -> Result<tonic::Response<gateway::pb::service::budget::DeleteOrgBudgetsAdminResponse>, tonic::Status> {
+        unimplemented!()
+    }
+    async fn count_org_budgets_admin(
+        &self,
+        _: tonic::Request<gateway::pb::service::budget::DeleteOrgBudgetsAdminRequest>,
+    ) -> Result<tonic::Response<gateway::pb::service::budget::CountOrgBudgetsAdminResponse>, tonic::Status> {
+        unimplemented!()
+    }
+
     async fn get_budget(
         &self,
         request: Request<GetBudgetRequest>,

@@ -1172,6 +1172,7 @@ async fn admin_delete_organization(
     Path(org_id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let org_id_for_cleanup = org_id.clone();
     let mut c = client(&state).await?;
     c.delete_organization_admin(with_auth(
         &headers,
@@ -1179,9 +1180,64 @@ async fn admin_delete_organization(
     )?)
     .await
     .map_err(map_status)?;
-    Ok(Json(
-        serde_json::json!({"message": "Organization deleted successfully"}),
-    ))
+    // The organization is gone; now soft-delete its budgets (budget service owns
+    // them). Idempotent, so a failure here can be retried from the admin console.
+    let cleanup = async {
+        let mut b = crate::budget::client(&state).await.map_err(|e| e.1 .0.message.clone())?;
+        let req = crate::budget::with_user(
+            &state,
+            &headers,
+            crate::pb::service::budget::DeleteOrgBudgetsAdminRequest {
+                org_id: org_id_for_cleanup.clone(),
+            },
+        )
+        .map_err(|e| e.1 .0.message.clone())?;
+        b.delete_org_budgets_admin(req)
+            .await
+            .map(|r| r.into_inner().deleted)
+            .map_err(|s| s.message().to_string())
+    }
+    .await;
+    match cleanup {
+        Ok(deleted) => Ok(Json(serde_json::json!({
+            "message": "Organization deleted successfully",
+            "budgets_deleted": deleted,
+        }))),
+        Err(e) => {
+            tracing::warn!(org_id = %org_id_for_cleanup, "budget cleanup after org delete failed: {e}; retrying in background");
+            // Retry a few times in the background (the RPC is idempotent).
+            let state = state.clone();
+            let headers = headers.clone();
+            let org_id = org_id_for_cleanup.clone();
+            tokio::spawn(async move {
+                for delay in [5u64, 30, 120] {
+                    tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                    let attempt = async {
+                        let mut b = crate::budget::client(&state).await.ok()?;
+                        let req = crate::budget::with_user(
+                            &state,
+                            &headers,
+                            crate::pb::service::budget::DeleteOrgBudgetsAdminRequest {
+                                org_id: org_id.clone(),
+                            },
+                        )
+                        .ok()?;
+                        b.delete_org_budgets_admin(req).await.ok().map(|r| r.into_inner().deleted)
+                    }
+                    .await;
+                    if let Some(n) = attempt {
+                        tracing::info!(org_id = %org_id, "budget cleanup retry removed {n} budgets");
+                        return;
+                    }
+                }
+                tracing::error!(org_id = %org_id, "budget cleanup after org delete gave up; run DeleteOrgBudgetsAdmin manually");
+            });
+            Ok(Json(serde_json::json!({
+                "message": "Organization deleted; its budgets will be cleaned up shortly",
+                "budget_cleanup_failed": true,
+            })))
+        }
+    }
 }
 
 async fn proxy_request(

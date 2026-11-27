@@ -10,7 +10,9 @@
 //!      audit trail (in the background, so it never slows the response).
 
 pub mod classify;
+pub mod session;
 pub mod step_up;
+pub mod support;
 
 use axum::{
     body::{to_bytes, Body},
@@ -18,7 +20,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use serde::Deserialize;
@@ -78,6 +80,24 @@ fn with_auth<T>(auth: &str, req: T) -> Result<GrpcRequest<T>, ApiError> {
     Ok(grpc_req)
 }
 
+/// Refuse unless the request carries a verified super-admin token.
+fn require_super_admin(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let auth = bearer(headers)?;
+    match crate::auth::verify_bearer(auth, &state.jwt_secret) {
+        Some(c) if c.is_super_admin() => Ok(()),
+        Some(_) => Err(error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "Super admin permission required",
+        )),
+        None => Err(error(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+            "Invalid or expired token",
+        )),
+    }
+}
+
 fn bearer(headers: &HeaderMap) -> Result<&str, ApiError> {
     headers
         .get("authorization")
@@ -100,6 +120,22 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/audit-logs", get(list_audit_logs))
         .route("/users/{user_id}/memberships", get(list_user_memberships))
         .route("/step-up", post(create_step_up))
+        .route("/search", get(support::search))
+        .route("/users/{user_id}/sign-out", post(support::force_sign_out))
+        .route("/users/{user_id}/password-reset", post(support::send_password_reset))
+        .route("/users/{user_id}/email", patch(support::change_email))
+        .route("/users/{user_id}/unlink-google", post(support::unlink_google))
+        .route("/organizations/{org_id}/impact", get(support::organization_impact))
+        .route("/organizations/{org_id}/transfer-owner", post(support::transfer_owner))
+        .route("/organizations/{org_id}/members", post(support::add_member))
+        .route(
+            "/organizations/{org_id}/members/{user_id}",
+            patch(support::change_member_role).delete(support::remove_member),
+        )
+        .route(
+            "/organizations/{org_id}/invitations/{invitation_id}",
+            delete(support::revoke_invitation),
+        )
 }
 
 #[derive(Deserialize, Default)]
@@ -453,6 +489,11 @@ pub async fn admin_guard(
     } else {
         (response, classified.target_id.clone())
     };
+
+    // Any successful change to a user ends their cached session verdicts here.
+    if classified.target_type == "user" && !target_id.is_empty() {
+        session::forget_user(&target_id);
+    }
 
     let state = state.clone();
     let record = pb::RecordAuditLogRequest {

@@ -104,6 +104,12 @@ async fn main() -> anyhow::Result<()> {
             state.clone(),
             gateway::admin::admin_guard,
         ))
+        // Ended sessions (admin sign-out, disabled account, logout) are refused
+        // for every service, not only identity.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            gateway::admin::session::session_guard,
+        ))
         // Applied on the outer router: inside `.nest("/api")` the `/api` prefix is stripped, so the
         // guard would never see an `/api/...` path and silently let super admins through.
         .layer(middleware::from_fn_with_state(
