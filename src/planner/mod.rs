@@ -47,6 +47,27 @@ pub fn router() -> Router<Arc<AppState>> {
             get(list_projects).post(create_project),
         )
         .route("/projects/{id}", put(update_project).delete(delete_project))
+        .route(
+            "/orgs/{org_id}/calendars",
+            get(list_calendars).post(create_calendar),
+        )
+        .route(
+            "/calendars/{id}",
+            put(update_calendar).delete(delete_calendar),
+        )
+        .route("/orgs/{org_id}/events", post(create_event))
+        .route(
+            "/events/{id}",
+            get(get_event).put(update_event).delete(delete_event),
+        )
+        .route("/orgs/{org_id}/agenda", get(get_agenda))
+        .route(
+            "/orgs/{org_id}/ics-tokens",
+            get(list_ics_tokens).post(create_ics_token),
+        )
+        .route("/ics-tokens/{id}", axum::routing::delete(revoke_ics_token))
+        // Public: the secret token is the credential (calendar apps send no JWT).
+        .route("/ics/{file}", get(ics_feed))
 }
 
 async fn connect(state: &AppState) -> ApiResult<PlannerServiceClient<Channel>> {
@@ -536,6 +557,283 @@ async fn delete_project(
         .await
         .map_err(api_err)?;
     Ok(Json(resp.into_inner()))
+}
+
+// -- calendar (M4) ------------------------------------------------------------------------
+
+async fn list_calendars(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListCalendarsResponse>> {
+    let req = with_user(&state, &headers, pb::ListCalendarsRequest { org_id })?;
+    let resp = connect(&state)
+        .await?
+        .list_calendars(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn create_calendar(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(calendar): Json<pb::CalendarInput>,
+) -> ApiResult<Json<pb::Calendar>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateCalendarRequest {
+            org_id,
+            calendar: Some(calendar),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_calendar(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn update_calendar(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(calendar): Json<pb::CalendarInput>,
+) -> ApiResult<Json<pb::Calendar>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::UpdateCalendarRequest {
+            id,
+            calendar: Some(calendar),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .update_calendar(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn delete_calendar(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::DeleteCalendarResponse>> {
+    let req = with_user(&state, &headers, pb::DeleteCalendarRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .delete_calendar(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn create_event(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(event): Json<pb::EventInput>,
+) -> ApiResult<Json<pb::Event>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateEventRequest {
+            org_id,
+            event: Some(event),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_event(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn get_event(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::Event>> {
+    let req = with_user(&state, &headers, pb::GetEventRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .get_event(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+/// Body: `{event, scope, occurrence_date}`.
+async fn update_event(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(mut body): Json<pb::UpdateEventRequest>,
+) -> ApiResult<Json<pb::Event>> {
+    body.id = id;
+    let req = with_user(&state, &headers, body)?;
+    let resp = connect(&state)
+        .await?
+        .update_event(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct OccurrenceQuery {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    occurrence_date: Option<String>,
+}
+
+async fn delete_event(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<OccurrenceQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::DeleteEventResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::DeleteEventRequest {
+            id,
+            scope: q.scope.unwrap_or_default(),
+            occurrence_date: q.occurrence_date.unwrap_or_default(),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .delete_event(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct AgendaQuery {
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    exclude_tasks: Option<bool>,
+    #[serde(default)]
+    exclude_dates: Option<bool>,
+}
+
+async fn get_agenda(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    Query(q): Query<AgendaQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::GetAgendaResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::GetAgendaRequest {
+            org_id,
+            from: q.from.unwrap_or_default(),
+            to: q.to.unwrap_or_default(),
+            exclude_tasks: q.exclude_tasks.unwrap_or(false),
+            exclude_dates: q.exclude_dates.unwrap_or(false),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .get_agenda(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct TokenBody {
+    #[serde(default)]
+    label: String,
+}
+
+async fn create_ics_token(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<TokenBody>,
+) -> ApiResult<Json<pb::CreateIcsTokenResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateIcsTokenRequest {
+            org_id,
+            label: body.label,
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_ics_token(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn list_ics_tokens(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListIcsTokensResponse>> {
+    let req = with_user(&state, &headers, pb::ListIcsTokensRequest { org_id })?;
+    let resp = connect(&state)
+        .await?
+        .list_ics_tokens(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn revoke_ics_token(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::RevokeIcsTokenResponse>> {
+    let req = with_user(&state, &headers, pb::RevokeIcsTokenRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .revoke_ics_token(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+/// `GET /api/planner/ics/{token}.ics` — no JWT; answers 404 for any bad or revoked token.
+async fn ics_feed(
+    State(state): State<Arc<AppState>>,
+    Path(file): Path<String>,
+) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
+    use axum::response::IntoResponse;
+    let token = file.strip_suffix(".ics").unwrap_or(&file).to_string();
+    // No x-user-id is sent: the planner checks the token itself.
+    let resp = connect(&state)
+        .await?
+        .get_ics_feed(GrpcRequest::new(pb::GetIcsFeedRequest { token }))
+        .await
+        .map_err(api_err)?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/calendar; charset=utf-8",
+            ),
+            (axum::http::header::CACHE_CONTROL, "private, max-age=300"),
+        ],
+        resp.into_inner().ics,
+    )
+        .into_response())
 }
 
 #[cfg(test)]
