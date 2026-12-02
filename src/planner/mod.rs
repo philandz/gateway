@@ -35,6 +35,18 @@ pub fn router() -> Router<Arc<AppState>> {
             get(list_contacts).post(create_contact),
         )
         .route("/contacts/{id}", put(update_contact).delete(delete_contact))
+        .route("/orgs/{org_id}/tasks", get(list_tasks).post(create_task))
+        .route("/orgs/{org_id}/tasks/reorder", post(reorder_tasks))
+        .route(
+            "/tasks/{id}",
+            get(get_task).put(update_task).delete(delete_task),
+        )
+        .route("/tasks/{id}/complete", post(complete_task))
+        .route(
+            "/orgs/{org_id}/projects",
+            get(list_projects).post(create_project),
+        )
+        .route("/projects/{id}", put(update_project).delete(delete_project))
 }
 
 async fn connect(state: &AppState) -> ApiResult<PlannerServiceClient<Channel>> {
@@ -271,6 +283,261 @@ async fn delete_contact(
     Ok(Json(resp.into_inner()))
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct ListTasksQuery {
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    date_id: Option<String>,
+}
+
+async fn list_tasks(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    Query(q): Query<ListTasksQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListTasksResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::ListTasksRequest {
+            org_id,
+            view: q.view.unwrap_or_default(),
+            project_id: q.project_id.unwrap_or_default(),
+            parent_id: q.parent_id.unwrap_or_default(),
+            date_id: q.date_id.unwrap_or_default(),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .list_tasks(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn create_task(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(task): Json<pb::TaskInput>,
+) -> ApiResult<Json<pb::Task>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateTaskRequest {
+            org_id,
+            task: Some(task),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_task(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn get_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::Task>> {
+    let req = with_user(&state, &headers, pb::GetTaskRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .get_task(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn update_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(task): Json<pb::TaskInput>,
+) -> ApiResult<Json<pb::Task>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::UpdateTaskRequest {
+            id,
+            task: Some(task),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .update_task(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CompleteBody {
+    #[serde(default = "yes")]
+    done: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn complete_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<CompleteBody>,
+) -> ApiResult<Json<pb::CompleteTaskResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CompleteTaskRequest {
+            id,
+            done: body.done,
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .complete_task(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn delete_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::DeleteTaskResponse>> {
+    let req = with_user(&state, &headers, pb::DeleteTaskRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .delete_task(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ReorderBody {
+    #[serde(default)]
+    task_ids: Vec<String>,
+}
+
+async fn reorder_tasks(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<ReorderBody>,
+) -> ApiResult<Json<pb::ReorderTasksResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::ReorderTasksRequest {
+            org_id,
+            task_ids: body.task_ids,
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .reorder_tasks(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ListProjectsQuery {
+    #[serde(default)]
+    include_archived: Option<bool>,
+}
+
+async fn list_projects(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    Query(q): Query<ListProjectsQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListProjectsResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::ListProjectsRequest {
+            org_id,
+            include_archived: q.include_archived.unwrap_or(false),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .list_projects(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn create_project(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(project): Json<pb::ProjectInput>,
+) -> ApiResult<Json<pb::Project>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateProjectRequest {
+            org_id,
+            project: Some(project),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_project(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn update_project(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(project): Json<pb::ProjectInput>,
+) -> ApiResult<Json<pb::Project>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::UpdateProjectRequest {
+            id,
+            project: Some(project),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .update_project(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn delete_project(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::DeleteProjectResponse>> {
+    let req = with_user(&state, &headers, pb::DeleteProjectRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .delete_project(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,5 +555,13 @@ mod tests {
         assert_eq!(d.lunar.unwrap().month, 3);
         assert_eq!(d.repeat, "");
         assert_eq!(d.remind_days_before, vec![7, 1]);
+    }
+
+    #[test]
+    fn complete_defaults_to_done() {
+        let b: CompleteBody = serde_json::from_str("{}").unwrap();
+        assert!(b.done);
+        let b: CompleteBody = serde_json::from_str(r#"{"done": false}"#).unwrap();
+        assert!(!b.done);
     }
 }
