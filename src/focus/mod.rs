@@ -32,6 +32,12 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/sessions/{id}/resume", post(resume_session))
         .route("/sessions/{id}/finish", post(finish_session))
         .route("/sessions/{id}/cancel", post(cancel_session))
+        .route("/sessions/{id}/abandon", post(abandon_session))
+        .route("/orgs/{org_id}/city", get(get_city))
+        .route("/orgs/{org_id}/city/catalog", get(get_catalog))
+        .route("/buildings/{id}/plot", put(move_building))
+        .route("/buildings/{id}", axum::routing::delete(clear_ruin))
+        .route("/prefs", get(get_prefs).put(update_prefs))
         .route("/orgs/{org_id}/stats", get(focus_stats))
         .route("/orgs/{org_id}/habits", get(list_habits).post(create_habit))
         .route("/habits/{id}", put(update_habit).delete(delete_habit))
@@ -318,6 +324,129 @@ async fn habit_history(
     let resp = connect(&state)
         .await?
         .get_habit_history(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn abandon_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::Session>> {
+    let req = with_user(&state, &headers, pb::SessionIdRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .abandon_session(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CityQuery {
+    #[serde(default)]
+    user_id: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+}
+
+async fn get_city(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    Query(q): Query<CityQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::GetCityResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::GetCityRequest {
+            org_id,
+            user_id: q.user_id.unwrap_or_default(),
+            from: q.from.unwrap_or_default(),
+            to: q.to.unwrap_or_default(),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .get_city(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn get_catalog(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::GetCatalogResponse>> {
+    let req = with_user(&state, &headers, pb::GetCatalogRequest { org_id })?;
+    let resp = connect(&state)
+        .await?
+        .get_catalog(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn move_building(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(mut body): Json<pb::MoveBuildingRequest>,
+) -> ApiResult<Json<pb::Building>> {
+    body.id = id;
+    let req = with_user(&state, &headers, body)?;
+    let resp = connect(&state)
+        .await?
+        .move_building(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn clear_ruin(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ClearRuinResponse>> {
+    let req = with_user(&state, &headers, pb::ClearRuinRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .clear_ruin(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn get_prefs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::FocusPrefs>> {
+    let req = with_user(&state, &headers, pb::GetPrefsRequest {})?;
+    let resp = connect(&state)
+        .await?
+        .get_prefs(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn update_prefs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(prefs): Json<pb::FocusPrefs>,
+) -> ApiResult<Json<pb::FocusPrefs>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::UpdatePrefsRequest { prefs: Some(prefs) },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .update_prefs(req)
         .await
         .map_err(api_err)?;
     Ok(Json(resp.into_inner()))
