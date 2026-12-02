@@ -29,6 +29,9 @@ pub mod pb {
         pub mod focus {
             tonic::include_proto!("service.focus");
         }
+        pub mod notes {
+            tonic::include_proto!("service.notes");
+        }
         pub mod insight {
             tonic::include_proto!("service.insight");
         }
@@ -72,6 +75,7 @@ pub mod identity;
 pub mod insight;
 pub mod media;
 pub mod middleware;
+pub mod notes;
 pub mod notification;
 pub mod planner;
 pub mod portfolio;
@@ -132,6 +136,8 @@ pub struct AppState {
     pub planner_grpc_url: String,
     /// Focus service gRPC endpoint.
     pub focus_grpc_url: String,
+    /// Notes service gRPC endpoint.
+    pub notes_grpc_url: String,
     pub identity_transport: IdentityTransport,
     /// HS256 secret shared with the identity service. The gateway verifies
     /// every bearer token with it before forwarding the `sub` claim as
@@ -171,6 +177,7 @@ pub fn api_router(transport: IdentityTransport) -> axum::Router<std::sync::Arc<A
             .nest("/notification", notification::router())
             .nest("/planner", planner::router())
             .nest("/focus", focus::router())
+            .nest("/notes", notes::router())
             .nest(
                 "/admin",
                 admin::router().nest("/notification", notification::admin_router()),

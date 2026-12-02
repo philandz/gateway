@@ -49,6 +49,8 @@ async fn main() -> anyhow::Result<()> {
         env::var("PLANNER_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50110".to_string());
     let focus_grpc_url =
         env::var("FOCUS_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50111".to_string());
+    let notes_grpc_url =
+        env::var("NOTES_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50112".to_string());
 
     let state = Arc::new(AppState {
         client: Client::new(),
@@ -66,6 +68,7 @@ async fn main() -> anyhow::Result<()> {
         notification_grpc_url,
         planner_grpc_url,
         focus_grpc_url,
+        notes_grpc_url,
         identity_transport,
         jwt_secret: config.jwt_secret,
     });
