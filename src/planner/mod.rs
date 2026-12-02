@@ -66,6 +66,8 @@ pub fn router() -> Router<Arc<AppState>> {
             get(list_ics_tokens).post(create_ics_token),
         )
         .route("/ics-tokens/{id}", axum::routing::delete(revoke_ics_token))
+        .route("/orgs/{org_id}/items", get(list_items).post(create_item))
+        .route("/items/{id}", put(update_item).delete(delete_item))
         // Public: the secret token is the credential (calendar apps send no JWT).
         .route("/ics/{file}", get(ics_feed))
 }
@@ -862,4 +864,93 @@ mod tests {
         let b: CompleteBody = serde_json::from_str(r#"{"done": false}"#).unwrap();
         assert!(!b.done);
     }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ItemsQuery {
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+async fn list_items(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    Query(q): Query<ItemsQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListItemsResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::ListItemsRequest {
+            org_id,
+            q: q.q.unwrap_or_default(),
+            category: q.category.unwrap_or_default(),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .list_items(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn create_item(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(item): Json<pb::ItemInput>,
+) -> ApiResult<Json<pb::Item>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::CreateItemRequest {
+            org_id,
+            item: Some(item),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .create_item(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn update_item(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(item): Json<pb::ItemInput>,
+) -> ApiResult<Json<pb::Item>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::UpdateItemRequest {
+            id,
+            item: Some(item),
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .update_item(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn delete_item(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::DeleteItemResponse>> {
+    let req = with_user(&state, &headers, pb::DeleteItemRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .delete_item(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
 }
