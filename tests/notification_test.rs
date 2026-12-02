@@ -191,6 +191,7 @@ async fn app() -> (axum::Router, Seen) {
         sharing_grpc_url: dead,
         notification_grpc_url: format!("http://127.0.0.1:{addr}"),
         planner_grpc_url: "http://127.0.0.1:1".to_string(),
+        focus_grpc_url: "http://127.0.0.1:1".to_string(),
         identity_transport: gateway::IdentityTransport::GrpcTranscode,
         jwt_secret: SECRET.to_string(),
     });

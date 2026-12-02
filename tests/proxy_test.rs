@@ -67,6 +67,7 @@ async fn spawn_proxy(monolith_addr: SocketAddr) -> SocketAddr {
         sharing_grpc_url: "http://127.0.0.1:1".to_string(),
         notification_grpc_url: "http://127.0.0.1:1".to_string(),
         planner_grpc_url: "http://127.0.0.1:1".to_string(),
+        focus_grpc_url: "http://127.0.0.1:1".to_string(),
         identity_transport: IdentityTransport::ProxyHttp,
         jwt_secret: "test-secret".to_string(),
     });
@@ -193,6 +194,7 @@ async fn test_proxy_returns_bad_gateway_on_unreachable_upstream() {
         sharing_grpc_url: "http://127.0.0.1:1".to_string(),
         notification_grpc_url: "http://127.0.0.1:1".to_string(),
         planner_grpc_url: "http://127.0.0.1:1".to_string(),
+        focus_grpc_url: "http://127.0.0.1:1".to_string(),
         identity_transport: IdentityTransport::ProxyHttp,
         jwt_secret: "test-secret".to_string(),
     });

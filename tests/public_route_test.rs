@@ -44,6 +44,7 @@ fn state(media: SocketAddr) -> Arc<AppState> {
         sharing_grpc_url: dead.clone(),
         notification_grpc_url: dead,
         planner_grpc_url: "http://127.0.0.1:1".to_string(),
+        focus_grpc_url: "http://127.0.0.1:1".to_string(),
         identity_transport: IdentityTransport::GrpcTranscode,
         jwt_secret: "test-secret".to_string(),
     })
