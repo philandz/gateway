@@ -68,6 +68,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/ics-tokens/{id}", axum::routing::delete(revoke_ics_token))
         .route("/orgs/{org_id}/items", get(list_items).post(create_item))
         .route("/items/{id}", put(update_item).delete(delete_item))
+        // Members who leave (ADR-0001 §5).
+        .route("/orgs/{org_id}/me/holdings", get(get_my_holdings))
+        .route("/orgs/{org_id}/orphans", get(list_orphans))
+        .route("/orgs/{org_id}/orphans/assign", axum::routing::post(assign_orphan))
         // Public: the secret token is the credential (calendar apps send no JWT).
         .route("/ics/{file}", get(ics_feed))
 }
@@ -950,6 +954,65 @@ async fn delete_item(
     let resp = connect(&state)
         .await?
         .delete_item(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn get_my_holdings(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::Holdings>> {
+    let req = with_user(&state, &headers, pb::GetMyHoldingsRequest { org_id })?;
+    let resp = connect(&state)
+        .await?
+        .get_my_holdings(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn list_orphans(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::ListOrphansResponse>> {
+    let req = with_user(&state, &headers, pb::ListOrphansRequest { org_id })?;
+    let resp = connect(&state)
+        .await?
+        .list_orphans(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+#[derive(Deserialize)]
+struct AssignOrphanBody {
+    kind: String,
+    id: String,
+    user_id: String,
+}
+
+async fn assign_orphan(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+    Json(b): Json<AssignOrphanBody>,
+) -> ApiResult<Json<pb::AssignOrphanResponse>> {
+    let req = with_user(
+        &state,
+        &headers,
+        pb::AssignOrphanRequest {
+            org_id,
+            kind: b.kind,
+            id: b.id,
+            user_id: b.user_id,
+        },
+    )?;
+    let resp = connect(&state)
+        .await?
+        .assign_orphan(req)
         .await
         .map_err(api_err)?;
     Ok(Json(resp.into_inner()))
