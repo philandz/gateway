@@ -33,6 +33,8 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/sessions/{id}/finish", post(finish_session))
         .route("/sessions/{id}/cancel", post(cancel_session))
         .route("/sessions/{id}/abandon", post(abandon_session))
+        .route("/sessions/unseen", get(unseen_session))
+        .route("/sessions/{id}/seen", post(mark_session_seen))
         .route("/orgs/{org_id}/city", get(get_city))
         .route("/orgs/{org_id}/city/catalog", get(get_catalog))
         .route("/buildings/{id}/plot", put(move_building))
@@ -338,6 +340,33 @@ async fn abandon_session(
     let resp = connect(&state)
         .await?
         .abandon_session(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn unseen_session(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::UnseenSessionResponse>> {
+    let req = with_user(&state, &headers, pb::GetUnseenSessionRequest {})?;
+    let resp = connect(&state)
+        .await?
+        .get_unseen_session(req)
+        .await
+        .map_err(api_err)?;
+    Ok(Json(resp.into_inner()))
+}
+
+async fn mark_session_seen(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<pb::MarkSessionSeenResponse>> {
+    let req = with_user(&state, &headers, pb::SessionIdRequest { id })?;
+    let resp = connect(&state)
+        .await?
+        .mark_session_seen(req)
         .await
         .map_err(api_err)?;
     Ok(Json(resp.into_inner()))
