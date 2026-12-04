@@ -71,7 +71,10 @@ pub fn router() -> Router<Arc<AppState>> {
         // Members who leave (ADR-0001 §5).
         .route("/orgs/{org_id}/me/holdings", get(get_my_holdings))
         .route("/orgs/{org_id}/orphans", get(list_orphans))
-        .route("/orgs/{org_id}/orphans/assign", axum::routing::post(assign_orphan))
+        .route(
+            "/orgs/{org_id}/orphans/assign",
+            axum::routing::post(assign_orphan),
+        )
         // Public: the secret token is the credential (calendar apps send no JWT).
         .route("/ics/{file}", get(ics_feed))
 }

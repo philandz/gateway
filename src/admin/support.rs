@@ -31,7 +31,9 @@ fn parse_role(role: &str) -> i32 {
 }
 
 fn user_json(u: Option<&crate::pb::shared::user::User>) -> serde_json::Value {
-    let Some(u) = u else { return serde_json::Value::Null };
+    let Some(u) = u else {
+        return serde_json::Value::Null;
+    };
     let base = u.base.clone().unwrap_or_default();
     serde_json::json!({
         "base": { "id": base.id, "status": base.status, "created_at": base.created_at },
@@ -99,7 +101,9 @@ pub async fn change_email(
         .await
         .map_err(map_status)?
         .into_inner();
-    Ok(Json(serde_json::json!({ "user": user_json(resp.user.as_ref()) })))
+    Ok(Json(
+        serde_json::json!({ "user": user_json(resp.user.as_ref()) }),
+    ))
 }
 
 pub async fn unlink_google(
@@ -113,7 +117,9 @@ pub async fn unlink_google(
         .await
         .map_err(map_status)?
         .into_inner();
-    Ok(Json(serde_json::json!({ "user": user_json(resp.user.as_ref()) })))
+    Ok(Json(
+        serde_json::json!({ "user": user_json(resp.user.as_ref()) }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -307,7 +313,9 @@ pub async fn search(
     let auth = bearer(&headers)?.to_string();
     let q = p.q.unwrap_or_default().trim().to_string();
     if q.chars().count() < 2 {
-        return Ok(Json(serde_json::json!({ "users": [], "organizations": [], "budgets": [] })));
+        return Ok(Json(
+            serde_json::json!({ "users": [], "organizations": [], "budgets": [] }),
+        ));
     }
     let is_id = looks_like_id(&q);
 

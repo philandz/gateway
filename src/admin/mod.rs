@@ -122,11 +122,23 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/step-up", post(create_step_up))
         .route("/search", get(support::search))
         .route("/users/{user_id}/sign-out", post(support::force_sign_out))
-        .route("/users/{user_id}/password-reset", post(support::send_password_reset))
+        .route(
+            "/users/{user_id}/password-reset",
+            post(support::send_password_reset),
+        )
         .route("/users/{user_id}/email", patch(support::change_email))
-        .route("/users/{user_id}/unlink-google", post(support::unlink_google))
-        .route("/organizations/{org_id}/impact", get(support::organization_impact))
-        .route("/organizations/{org_id}/transfer-owner", post(support::transfer_owner))
+        .route(
+            "/users/{user_id}/unlink-google",
+            post(support::unlink_google),
+        )
+        .route(
+            "/organizations/{org_id}/impact",
+            get(support::organization_impact),
+        )
+        .route(
+            "/organizations/{org_id}/transfer-owner",
+            post(support::transfer_owner),
+        )
         .route("/organizations/{org_id}/members", post(support::add_member))
         .route(
             "/organizations/{org_id}/members/{user_id}",
@@ -510,7 +522,9 @@ pub async fn admin_guard(
     };
     tokio::spawn(async move {
         let result = async {
-            let mut c = identity_client(&state).await.map_err(|e| e.1 .0.to_string())?;
+            let mut c = identity_client(&state)
+                .await
+                .map_err(|e| e.1 .0.to_string())?;
             let req = with_auth(&auth, record).map_err(|e| e.1 .0.to_string())?;
             c.record_audit_log(req)
                 .await

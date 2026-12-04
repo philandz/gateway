@@ -1194,7 +1194,9 @@ async fn admin_delete_organization(
     // The organization is gone; now soft-delete its budgets (budget service owns
     // them). Idempotent, so a failure here can be retried from the admin console.
     let cleanup = async {
-        let mut b = crate::budget::client(&state).await.map_err(|e| e.1 .0.message.clone())?;
+        let mut b = crate::budget::client(&state)
+            .await
+            .map_err(|e| e.1 .0.message.clone())?;
         let req = crate::budget::with_user(
             &state,
             &headers,
@@ -1233,7 +1235,10 @@ async fn admin_delete_organization(
                             },
                         )
                         .ok()?;
-                        b.delete_org_budgets_admin(req).await.ok().map(|r| r.into_inner().deleted)
+                        b.delete_org_budgets_admin(req)
+                            .await
+                            .ok()
+                            .map(|r| r.into_inner().deleted)
                     }
                     .await;
                     if let Some(n) = attempt {

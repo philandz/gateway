@@ -172,9 +172,18 @@ pub fn classify(method: &Method, path: &str, body: Option<&Value>) -> Classified
 /// Keys whose values are never stored in the audit trail.
 fn is_secret_key(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
-    ["password", "token", "secret", "api_key", "apikey", "otp", "code_hash", "private"]
-        .iter()
-        .any(|needle| k.contains(needle))
+    [
+        "password",
+        "token",
+        "secret",
+        "api_key",
+        "apikey",
+        "otp",
+        "code_hash",
+        "private",
+    ]
+    .iter()
+    .any(|needle| k.contains(needle))
 }
 
 /// Copy of a JSON body with secret values replaced by `"[redacted]"`.
@@ -211,9 +220,19 @@ mod tests {
     #[test]
     fn user_crud() {
         let r = c(Method::POST, "/api/identity/users");
-        assert_eq!((r.action.as_str(), r.target_type.as_str(), r.target_id.as_str()), ("user.create", "user", ""));
+        assert_eq!(
+            (
+                r.action.as_str(),
+                r.target_type.as_str(),
+                r.target_id.as_str()
+            ),
+            ("user.create", "user", "")
+        );
         let r = c(Method::PATCH, &format!("/api/identity/users/{U}"));
-        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("user.update", U));
+        assert_eq!(
+            (r.action.as_str(), r.target_id.as_str()),
+            ("user.update", U)
+        );
         assert!(!r.requires_step_up);
         let r = c(Method::DELETE, &format!("/api/identity/users/{U}"));
         assert_eq!(r.action, "user.delete");
@@ -223,16 +242,28 @@ mod tests {
     #[test]
     fn super_admin_grant_needs_step_up() {
         let body = json!({"user_type": "super_admin"});
-        let r = classify(&Method::PATCH, &format!("/api/identity/users/{U}"), Some(&body));
+        let r = classify(
+            &Method::PATCH,
+            &format!("/api/identity/users/{U}"),
+            Some(&body),
+        );
         assert!(r.requires_step_up);
         let r = classify(&Method::POST, "/api/identity/users", Some(&body));
         assert!(r.requires_step_up);
         let body = json!({"display_name": "A"});
-        let r = classify(&Method::PATCH, &format!("/api/identity/users/{U}"), Some(&body));
+        let r = classify(
+            &Method::PATCH,
+            &format!("/api/identity/users/{U}"),
+            Some(&body),
+        );
         assert!(!r.requires_step_up);
         // Demoting is also a role change.
         let body = json!({"user_type": "normal"});
-        let r = classify(&Method::PATCH, &format!("/api/identity/users/{U}"), Some(&body));
+        let r = classify(
+            &Method::PATCH,
+            &format!("/api/identity/users/{U}"),
+            Some(&body),
+        );
         assert!(r.requires_step_up);
         // Creating an ordinary account needs no step-up.
         let r = classify(&Method::POST, "/api/identity/users", Some(&body));
@@ -241,29 +272,50 @@ mod tests {
 
     #[test]
     fn organization_nested_member_targets_the_org() {
-        let r = c(Method::DELETE, &format!("/api/identity/organizations/{O}/members/{U}"));
+        let r = c(
+            Method::DELETE,
+            &format!("/api/identity/organizations/{O}/members/{U}"),
+        );
         assert_eq!(r.action, "organization.member_delete");
-        assert_eq!((r.target_type.as_str(), r.target_id.as_str()), ("organization", O));
+        assert_eq!(
+            (r.target_type.as_str(), r.target_id.as_str()),
+            ("organization", O)
+        );
         assert!(!r.requires_step_up);
         let r = c(Method::DELETE, &format!("/api/identity/organizations/{O}"));
         assert_eq!(r.action, "organization.delete");
         assert!(r.requires_step_up);
-        let r = c(Method::POST, &format!("/api/identity/organizations/{O}/transfer-owner"));
+        let r = c(
+            Method::POST,
+            &format!("/api/identity/organizations/{O}/transfer-owner"),
+        );
         assert_eq!(r.action, "organization.transfer_owner");
     }
 
     #[test]
     fn broadcasts_and_actions() {
         let r = c(Method::POST, "/api/admin/notification/broadcasts");
-        assert_eq!((r.action.as_str(), r.target_type.as_str()), ("broadcast.create", "broadcast"));
-        let r = c(Method::POST, &format!("/api/admin/notification/broadcasts/{U}/publish"));
-        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("broadcast.publish", U));
+        assert_eq!(
+            (r.action.as_str(), r.target_type.as_str()),
+            ("broadcast.create", "broadcast")
+        );
+        let r = c(
+            Method::POST,
+            &format!("/api/admin/notification/broadcasts/{U}/publish"),
+        );
+        assert_eq!(
+            (r.action.as_str(), r.target_id.as_str()),
+            ("broadcast.publish", U)
+        );
     }
 
     #[test]
     fn settings() {
         let r = c(Method::PATCH, "/api/identity/settings/resend");
-        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("settings.resend_update", "resend"));
+        assert_eq!(
+            (r.action.as_str(), r.target_id.as_str()),
+            ("settings.resend_update", "resend")
+        );
         assert!(r.requires_step_up);
         let r = c(Method::POST, "/api/identity/settings/resend/test");
         assert_eq!(r.action, "settings.resend_test");
@@ -275,7 +327,10 @@ mod tests {
     #[test]
     fn budget_break_glass_and_step_up_route() {
         let r = c(Method::PATCH, &format!("/api/budget/budgets/{U}/status"));
-        assert_eq!((r.action.as_str(), r.target_type.as_str()), ("budget.status", "budget"));
+        assert_eq!(
+            (r.action.as_str(), r.target_type.as_str()),
+            ("budget.status", "budget")
+        );
         let r = c(Method::POST, "/api/admin/step-up");
         assert_eq!(r.action, "admin.step_up");
         assert!(!r.requires_step_up);
@@ -284,18 +339,36 @@ mod tests {
     #[test]
     fn support_actions() {
         let r = c(Method::POST, &format!("/api/admin/users/{U}/sign-out"));
-        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("user.sign_out", U));
+        assert_eq!(
+            (r.action.as_str(), r.target_id.as_str()),
+            ("user.sign_out", U)
+        );
         assert!(!r.requires_step_up);
         let r = c(Method::PATCH, &format!("/api/admin/users/{U}/email"));
         assert_eq!(r.action, "user.email");
         assert!(r.requires_step_up);
-        let r = c(Method::POST, &format!("/api/admin/organizations/{O}/transfer-owner"));
+        let r = c(
+            Method::POST,
+            &format!("/api/admin/organizations/{O}/transfer-owner"),
+        );
         assert!(r.requires_step_up);
-        let r = c(Method::POST, &format!("/api/admin/organizations/{O}/members"));
-        assert_eq!((r.action.as_str(), r.target_id.as_str()), ("organization.member_create", O));
-        let r = c(Method::PATCH, &format!("/api/admin/organizations/{O}/members/{U}"));
+        let r = c(
+            Method::POST,
+            &format!("/api/admin/organizations/{O}/members"),
+        );
+        assert_eq!(
+            (r.action.as_str(), r.target_id.as_str()),
+            ("organization.member_create", O)
+        );
+        let r = c(
+            Method::PATCH,
+            &format!("/api/admin/organizations/{O}/members/{U}"),
+        );
         assert_eq!(r.action, "organization.member_update");
-        let r = c(Method::DELETE, &format!("/api/admin/organizations/{O}/invitations/{U}"));
+        let r = c(
+            Method::DELETE,
+            &format!("/api/admin/organizations/{O}/invitations/{U}"),
+        );
         assert_eq!(r.action, "organization.invitation_delete");
         assert!(!r.requires_step_up);
     }

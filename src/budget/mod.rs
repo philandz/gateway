@@ -103,7 +103,11 @@ pub(crate) async fn client(state: &AppState) -> ApiResult<BudgetServiceClient<Ch
         .map_err(|e| map_status(Status::internal(e.to_string())))
 }
 
-pub(crate) fn with_user<T>(state: &AppState, headers: &HeaderMap, req: T) -> ApiResult<GrpcRequest<T>> {
+pub(crate) fn with_user<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    req: T,
+) -> ApiResult<GrpcRequest<T>> {
     // SECURITY: the budget service trusts the `x-user-id` metadata and has no
     // JWT verification of its own, so the gateway verifies the signature and
     // expiry before forwarding the `sub` claim.
