@@ -169,6 +169,8 @@ struct BulkImportRow {
     category_id: Option<String>,
     tags: Option<Vec<String>>,
     notes: Option<String>,
+    /// Kept across retries of the same row: entry returns the stored entry instead of a new one.
+    client_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -513,6 +515,7 @@ async fn bulk_import(
             category_id: r.category_id.unwrap_or_default(),
             tags: r.tags.unwrap_or_default(),
             notes: r.notes.unwrap_or_default(),
+            client_key: r.client_key.unwrap_or_default(),
         })
         .collect();
     let resp = c
