@@ -704,13 +704,19 @@ struct CreateInvestAssetRequest {
 #[derive(Deserialize)]
 struct UpdateInvestAssetRequest {
     name: Option<String>,
+    principal: Option<i64>,
     annual_rate: Option<f64>,
+    interest_type: Option<String>,
+    start_date: Option<String>,
     maturity_date: Option<String>,
     bank_name: Option<String>,
     quantity: Option<f64>,
     unit: Option<String>,
     cost_basis_per_unit: Option<i64>,
+    ticker: Option<String>,
+    exchange: Option<String>,
     avg_cost_per_share: Option<i64>,
+    purchase_date: Option<String>,
     notes: Option<String>,
 }
 
@@ -804,13 +810,19 @@ async fn update_invest_asset(
             pb::UpdateInvestAssetRequest {
                 asset_id,
                 name: body.name,
+                principal: body.principal,
                 annual_rate: body.annual_rate,
+                interest_type: body.interest_type,
+                start_date: body.start_date,
                 maturity_date: body.maturity_date,
                 bank_name: body.bank_name,
                 quantity: body.quantity,
                 unit: body.unit,
                 cost_basis_per_unit: body.cost_basis_per_unit,
+                ticker: body.ticker,
+                exchange: body.exchange,
                 avg_cost_per_share: body.avg_cost_per_share,
+                purchase_date: body.purchase_date,
                 notes: body.notes,
             },
         )?)
