@@ -41,6 +41,9 @@ struct InitUploadRequest {
     content_type: String,
     size: i64,
     org_id: Option<String>,
+    /// "budget" or "item" + its id: media checks reads against that resource (Life OS M7.5).
+    parent_type: Option<String>,
+    parent_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -188,6 +191,8 @@ async fn init_upload(
                 content_type: body.content_type,
                 size: body.size,
                 org_id: body.org_id.unwrap_or_default(),
+                parent_type: body.parent_type.unwrap_or_default(),
+                parent_id: body.parent_id.unwrap_or_default(),
             },
         )?)
         .await
