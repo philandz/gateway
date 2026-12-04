@@ -193,6 +193,10 @@ struct ItemBody {
 #[derive(Deserialize)]
 struct AcceptJoinLinkBody {
     token: String,
+    /// The joiner's own name, kept on the member row: someone from another workspace has no
+    /// profile the budget's org can read. Optional for older clients.
+    #[serde(default)]
+    display_name: String,
 }
 
 #[derive(Deserialize)]
@@ -561,7 +565,7 @@ async fn accept_join_link(
         pb::AcceptJoinLinkRequest {
             token: body.token,
             user_id,
-            display_name: String::new(),
+            display_name: body.display_name.trim().chars().take(60).collect(),
         },
     )?)
     .await
