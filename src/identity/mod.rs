@@ -56,6 +56,17 @@ pub fn router() -> Router<Arc<AppState>> {
             "/organizations/{org_id}/members/{user_id}",
             delete(remove_org_member),
         )
+        // Workspace modules & preferences (plan 2026-12-01 M1). gRPC only: in ProxyHttp
+        // mode these return 404 because identity has no REST route for them.
+        .route("/organizations/{org_id}/modules", get(list_org_modules))
+        .route(
+            "/organizations/{org_id}/modules/{module_key}",
+            patch(set_org_module),
+        )
+        .route(
+            "/me/preferences",
+            get(get_user_preferences).put(update_user_preferences),
+        )
         // Admin — user CRUD (super_admin only, 403 otherwise)
         .route("/users", get(admin_list_users).post(admin_create_user))
         .route(
@@ -300,6 +311,11 @@ fn map_user(user: Option<&crate::pb::shared::user::User>) -> serde_json::Value {
             "timezone": u.timezone,
             "locale": u.locale,
             "user_type": u.user_type,
+            "last_login_at": u.last_login_at,
+            "last_seen_at": u.last_seen_at,
+            "login_count": u.login_count,
+            "failed_login_count": u.failed_login_count,
+            "has_password": u.has_password,
         })
     })
 }
@@ -1167,6 +1183,7 @@ async fn admin_delete_organization(
     Path(org_id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let org_id_for_cleanup = org_id.clone();
     let mut c = client(&state).await?;
     c.delete_organization_admin(with_auth(
         &headers,
@@ -1174,9 +1191,69 @@ async fn admin_delete_organization(
     )?)
     .await
     .map_err(map_status)?;
-    Ok(Json(
-        serde_json::json!({"message": "Organization deleted successfully"}),
-    ))
+    // The organization is gone; now soft-delete its budgets (budget service owns
+    // them). Idempotent, so a failure here can be retried from the admin console.
+    let cleanup = async {
+        let mut b = crate::budget::client(&state)
+            .await
+            .map_err(|e| e.1 .0.message.clone())?;
+        let req = crate::budget::with_user(
+            &state,
+            &headers,
+            crate::pb::service::budget::DeleteOrgBudgetsAdminRequest {
+                org_id: org_id_for_cleanup.clone(),
+            },
+        )
+        .map_err(|e| e.1 .0.message.clone())?;
+        b.delete_org_budgets_admin(req)
+            .await
+            .map(|r| r.into_inner().deleted)
+            .map_err(|s| s.message().to_string())
+    }
+    .await;
+    match cleanup {
+        Ok(deleted) => Ok(Json(serde_json::json!({
+            "message": "Organization deleted successfully",
+            "budgets_deleted": deleted,
+        }))),
+        Err(e) => {
+            tracing::warn!(org_id = %org_id_for_cleanup, "budget cleanup after org delete failed: {e}; retrying in background");
+            // Retry a few times in the background (the RPC is idempotent).
+            let state = state.clone();
+            let headers = headers.clone();
+            let org_id = org_id_for_cleanup.clone();
+            tokio::spawn(async move {
+                for delay in [5u64, 30, 120] {
+                    tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                    let attempt = async {
+                        let mut b = crate::budget::client(&state).await.ok()?;
+                        let req = crate::budget::with_user(
+                            &state,
+                            &headers,
+                            crate::pb::service::budget::DeleteOrgBudgetsAdminRequest {
+                                org_id: org_id.clone(),
+                            },
+                        )
+                        .ok()?;
+                        b.delete_org_budgets_admin(req)
+                            .await
+                            .ok()
+                            .map(|r| r.into_inner().deleted)
+                    }
+                    .await;
+                    if let Some(n) = attempt {
+                        tracing::info!(org_id = %org_id, "budget cleanup retry removed {n} budgets");
+                        return;
+                    }
+                }
+                tracing::error!(org_id = %org_id, "budget cleanup after org delete gave up; run DeleteOrgBudgetsAdmin manually");
+            });
+            Ok(Json(serde_json::json!({
+                "message": "Organization deleted; its budgets will be cleaned up shortly",
+                "budget_cleanup_failed": true,
+            })))
+        }
+    }
 }
 
 async fn proxy_request(
@@ -1241,4 +1318,118 @@ async fn proxy_request_with(
             }),
         )
     })
+}
+
+// ---------------------------------------------------------------------------
+// Workspace modules & user preferences (plan 2026-12-01 M1)
+// ---------------------------------------------------------------------------
+
+fn org_module_json(m: &pb::OrgModule) -> serde_json::Value {
+    serde_json::json!({
+        "module_key": m.module_key,
+        "enabled": m.enabled,
+        "updated_by": m.updated_by,
+        "updated_at": m.updated_at,
+    })
+}
+
+fn preferences_json(p: &pb::UserPreferences) -> serde_json::Value {
+    serde_json::json!({
+        "theme": p.theme,
+        "color_mode": p.color_mode,
+        "module_colors": p.module_colors,
+        "font_scale": p.font_scale,
+        "hidden_modules": p.hidden_modules,
+        "updated_at": p.updated_at,
+    })
+}
+
+async fn list_org_modules(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut c = client(&state).await?;
+    let resp = c
+        .list_org_modules(with_auth(&headers, pb::ListOrgModulesRequest { org_id })?)
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(Json(serde_json::json!({
+        "modules": resp.modules.iter().map(org_module_json).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SetOrgModuleBody {
+    enabled: bool,
+}
+
+async fn set_org_module(
+    State(state): State<Arc<AppState>>,
+    Path((org_id, module_key)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<SetOrgModuleBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut c = client(&state).await?;
+    let resp = c
+        .set_org_module(with_auth(
+            &headers,
+            pb::SetOrgModuleRequest {
+                org_id,
+                module_key,
+                enabled: body.enabled,
+            },
+        )?)
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(Json(org_module_json(&resp)))
+}
+
+async fn get_user_preferences(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut c = client(&state).await?;
+    let resp = c
+        .get_user_preferences(with_auth(&headers, pb::GetUserPreferencesRequest {})?)
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(Json(preferences_json(&resp)))
+}
+
+#[derive(Debug, Deserialize)]
+struct UserPreferencesBody {
+    theme: String,
+    color_mode: String,
+    module_colors: bool,
+    font_scale: String,
+    #[serde(default)]
+    hidden_modules: Vec<String>,
+}
+
+async fn update_user_preferences(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<UserPreferencesBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut c = client(&state).await?;
+    let resp = c
+        .update_user_preferences(with_auth(
+            &headers,
+            pb::UserPreferences {
+                theme: body.theme,
+                color_mode: body.color_mode,
+                module_colors: body.module_colors,
+                font_scale: body.font_scale,
+                hidden_modules: body.hidden_modules,
+                updated_at: 0,
+            },
+        )?)
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(Json(preferences_json(&resp)))
 }

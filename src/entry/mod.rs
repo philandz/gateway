@@ -36,6 +36,7 @@ pub fn router() -> Router<Arc<AppState>> {
             patch(update_transfer).delete(delete_transfer),
         )
         .route("/entries", get(list_all_entries).post(create_entry))
+        .route("/entries/recurring", get(list_recurring))
         .route(
             "/entries/{entry_id}",
             get(get_entry).patch(update_entry).delete(delete_entry),
@@ -168,6 +169,8 @@ struct BulkImportRow {
     category_id: Option<String>,
     tags: Option<Vec<String>>,
     notes: Option<String>,
+    /// Kept across retries of the same row: entry returns the stored entry instead of a new one.
+    client_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -512,6 +515,7 @@ async fn bulk_import(
             category_id: r.category_id.unwrap_or_default(),
             tags: r.tags.unwrap_or_default(),
             notes: r.notes.unwrap_or_default(),
+            client_key: r.client_key.unwrap_or_default(),
         })
         .collect();
     let resp = c
@@ -739,6 +743,42 @@ async fn cancel_recurrence(
         .map_err(map_status)?
         .into_inner();
     Ok(Json(map_entry(&resp)))
+}
+
+#[derive(Debug, Deserialize)]
+struct ListRecurringQuery {
+    /// Comma-separated budget ids (1..50).
+    budget_ids: Option<String>,
+}
+
+/// GET /entries/recurring?budget_ids=a,b — recurring templates, soonest first.
+async fn list_recurring(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ListRecurringQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut c = client(&state).await?;
+    let budget_ids: Vec<String> = q
+        .budget_ids
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    let resp = c
+        .list_recurring(with_user(
+            &state,
+            &headers,
+            pb::ListRecurringRequest { budget_ids },
+        )?)
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(Json(serde_json::json!({
+        "items": resp.items.iter().map(map_entry).collect::<Vec<_>>(),
+    })))
 }
 
 // ---------------------------------------------------------------------------

@@ -45,6 +45,12 @@ async fn main() -> anyhow::Result<()> {
 
     let notification_grpc_url =
         env::var("NOTIFICATION_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50109".to_string());
+    let planner_grpc_url =
+        env::var("PLANNER_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50110".to_string());
+    let focus_grpc_url =
+        env::var("FOCUS_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50111".to_string());
+    let notes_grpc_url =
+        env::var("NOTES_GRPC_URL").unwrap_or_else(|_| "http://127.0.0.1:50112".to_string());
 
     let state = Arc::new(AppState {
         client: Client::new(),
@@ -60,6 +66,9 @@ async fn main() -> anyhow::Result<()> {
         entry_grpc_url,
         sharing_grpc_url,
         notification_grpc_url,
+        planner_grpc_url,
+        focus_grpc_url,
+        notes_grpc_url,
         identity_transport,
         jwt_secret: config.jwt_secret,
     });
@@ -98,6 +107,18 @@ async fn main() -> anyhow::Result<()> {
             get(move || async move { metrics_handle.render() }),
         )
         .nest("/api", api_router)
+        // Super-admin mutations: rate limit, step-up, audit trail. Inner to the
+        // reject guard below so rejected requests are never audited.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            gateway::admin::admin_guard,
+        ))
+        // Ended sessions (admin sign-out, disabled account, logout) are refused
+        // for every service, not only identity.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            gateway::admin::session::session_guard,
+        ))
         // Applied on the outer router: inside `.nest("/api")` the `/api` prefix is stripped, so the
         // guard would never see an `/api/...` path and silently let super admins through.
         .layer(middleware::from_fn_with_state(
