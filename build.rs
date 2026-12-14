@@ -43,6 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         format!("{}/protobuf/portfolio/portfolio.proto", proto_root),
         format!("{}/protobuf/debt/debt.proto", proto_root),
         format!("{}/protobuf/notification/notification.proto", proto_root),
+        format!("{}/protobuf/planner/planner.proto", proto_root),
+        format!("{}/protobuf/focus/focus.proto", proto_root),
+        format!("{}/protobuf/notes/notes.proto", proto_root),
         format!("{}/protobuf/shared/user/user.proto", proto_root),
         format!(
             "{}/protobuf/shared/organization/organization.proto",
@@ -99,6 +102,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         // Debt messages carry no enums: every field may be omitted by the caller.
         .type_attribute(".service.debt", "#[serde(default)]")
+        // Planner messages carry no enums either.
+        .type_attribute(".service.planner", "#[serde(default)]")
+        .type_attribute(".service.focus", "#[serde(default)]")
+        .type_attribute(".service.notes", "#[serde(default)]")
         .compile_protos(&file_refs, &include_refs)?;
     Ok(())
 }

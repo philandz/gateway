@@ -356,6 +356,14 @@
         "orgId": {
           "type": "string",
           "description": "Optional: scope the upload to an organization."
+        },
+        "parentType": {
+          "type": "string",
+          "title": "Optional: \"budget\" or \"item\"; reads and download URLs then follow that resource's permissions (Life OS M7.5). \"item\" needs orgId."
+        },
+        "parentId": {
+          "type": "string",
+          "title": "Id of the budget or planner item the file is attached to."
         }
       }
     },

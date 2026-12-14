@@ -97,13 +97,17 @@ fn map_status(status: Status) -> (StatusCode, Json<ErrorResponse>) {
     (http, Json(envelope))
 }
 
-async fn client(state: &AppState) -> ApiResult<BudgetServiceClient<Channel>> {
+pub(crate) async fn client(state: &AppState) -> ApiResult<BudgetServiceClient<Channel>> {
     BudgetServiceClient::connect(state.budget_grpc_url.clone())
         .await
         .map_err(|e| map_status(Status::internal(e.to_string())))
 }
 
-fn with_user<T>(state: &AppState, headers: &HeaderMap, req: T) -> ApiResult<GrpcRequest<T>> {
+pub(crate) fn with_user<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    req: T,
+) -> ApiResult<GrpcRequest<T>> {
     // SECURITY: the budget service trusts the `x-user-id` metadata and has no
     // JWT verification of its own, so the gateway verifies the signature and
     // expiry before forwarding the `sub` claim.
@@ -448,6 +452,16 @@ async fn list_budgets_admin(
     Query(params): Query<ListBudgetsAdminQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let is_super_admin = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|auth| crate::auth::verify_bearer(auth, &state.jwt_secret))
+        .is_some_and(|c| c.is_super_admin());
+    if !is_super_admin {
+        return Err(map_status(Status::permission_denied(
+            "Super admin permission required",
+        )));
+    }
     let mut c = client(&state).await?;
     let resp = c
         .list_budgets_admin(with_user(
@@ -694,13 +708,19 @@ struct CreateInvestAssetRequest {
 #[derive(Deserialize)]
 struct UpdateInvestAssetRequest {
     name: Option<String>,
+    principal: Option<i64>,
     annual_rate: Option<f64>,
+    interest_type: Option<String>,
+    start_date: Option<String>,
     maturity_date: Option<String>,
     bank_name: Option<String>,
     quantity: Option<f64>,
     unit: Option<String>,
     cost_basis_per_unit: Option<i64>,
+    ticker: Option<String>,
+    exchange: Option<String>,
     avg_cost_per_share: Option<i64>,
+    purchase_date: Option<String>,
     notes: Option<String>,
 }
 
@@ -794,13 +814,19 @@ async fn update_invest_asset(
             pb::UpdateInvestAssetRequest {
                 asset_id,
                 name: body.name,
+                principal: body.principal,
                 annual_rate: body.annual_rate,
+                interest_type: body.interest_type,
+                start_date: body.start_date,
                 maturity_date: body.maturity_date,
                 bank_name: body.bank_name,
                 quantity: body.quantity,
                 unit: body.unit,
                 cost_basis_per_unit: body.cost_basis_per_unit,
+                ticker: body.ticker,
+                exchange: body.exchange,
                 avg_cost_per_share: body.avg_cost_per_share,
+                purchase_date: body.purchase_date,
                 notes: body.notes,
             },
         )?)
